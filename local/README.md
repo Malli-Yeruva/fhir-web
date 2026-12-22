@@ -106,6 +106,12 @@ OpenSRP app (emulator) ──▶ Keycloak :8180 (login, client fhir-core-android
 * `REACT_APP_COMMODITIES_LIST_RESOURCE_ID: commodities` (docker-compose.yml): without it Commodity
   Management only shows "List id is either incorrectly configured or missing". fhir-web creates
   `List/commodities` when the first commodity is added.
+* Sidebar logo: the config template sets `REACT_APP_MAIN_LOGO_SRC` / `_COLLAPSED_LOGO_SRC` to "", so the
+  sidebar showed a broken image ("The logo"). docker-compose.yml mounts the app's own OpenSRP logos
+  (`app/src/assets/images`) into the served folder and points both settings at them.
+* Gateway cache: `opensrp_cache_timeout_seconds: "0"`. By default the gateway keeps LocationHierarchy
+  for 300 s, so a location just added in fhir-web stayed missing from the Hierarchy tree for up to
+  5 minutes. Off is fine on one local machine; keep the default on a shared server.
 * Group Management's "Edit" link does nothing: it is an unfinished placeholder in upstream fhir-web
   (`fhir-group-management/.../GroupList/index.tsx`), left as is; the page is view-only.
 * `Dockerfile`: the React build stage runs on the build machine's own CPU (`--platform=$BUILDPLATFORM`).

@@ -69,6 +69,10 @@ services:
       # checked). This is what the gateway README suggests for a localhost token issuer.
       TOKEN_ISSUER: http://keycloak:8080/auth/realms/fhir
       RUN_MODE: DEV
+      # The gateway keeps LocationHierarchy (and other answers) for 300 s by default, so a location
+      # just added in fhir-web stays missing from the Hierarchy tree for up to 5 minutes. 0 = no cache
+      # (fine for one local machine; leave it at the default on a shared server).
+      opensrp_cache_timeout_seconds: "0"
       # OpenSRP role checks: MANAGE_/GET_/POST_/PUT_/DELETE_<RESOURCE> plus WEB_CLIENT (make_realm.py)
       ACCESS_CHECKER: permission
       ALLOWED_QUERIES_FILE: resources/hapi_page_url_allowed_queries.json
@@ -103,6 +107,9 @@ services:
     # ("bss_size overflow"); docker/start.sh does the same steps with Node instead.
     volumes:
       - ./docker:/local:ro
+      # Sidebar logos, served from the app's own image folder (see REACT_APP_MAIN_LOGO_SRC below)
+      - ../app/src/assets/images/opensrp-logo-color.png:/usr/src/web/opensrp-logo-color.png:ro
+      - ../app/src/assets/images/opensrp2-logo-small.png:/usr/src/web/opensrp2-logo-small.png:ro
     command: ["/bin/sh", "/local/start.sh"]
     environment:
       NODE_ENV: development   # plain http on localhost
@@ -168,6 +175,10 @@ services:
       # Commodity Management keeps its commodities (FHIR Groups) in this List; fhir-web creates
       # List/commodities ("Supply Chain commodities") when the first commodity is added.
       REACT_APP_COMMODITIES_LIST_RESOURCE_ID: commodities
+      # The config template's default for the logos is "", which shows a broken image ("The logo").
+      # To use another logo, put the file in the mounts above and change these two paths.
+      REACT_APP_MAIN_LOGO_SRC: /opensrp-logo-color.png
+      REACT_APP_COLLAPSED_LOGO_SRC: /opensrp2-logo-small.png
 
 volumes:
   keycloak-data:
