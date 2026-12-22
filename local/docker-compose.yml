@@ -167,10 +167,10 @@ services:
       REACT_APP_ENABLE_FHIR_TEAMS: "true"
       REACT_APP_ENABLE_TEAMS_ASSIGNMENT_MODULE: "true"
       REACT_APP_ENABLE_FHIR_CARE_TEAM: "true"
-      REACT_APP_ENABLE_FHIR_HEALTHCARE_SERVICES: "true"
+      REACT_APP_ENABLE_FHIR_HEALTHCARE_SERVICES: "false"  # turned off 2026-12-22: empty, and the phone app does not use it
       REACT_APP_ENABLE_FHIR_PATIENTS: "true"
       REACT_APP_ENABLE_QUEST: "true"
-      REACT_APP_ENABLE_FHIR_GROUP: "true"
+      REACT_APP_ENABLE_FHIR_GROUP: "false"  # turned off 2026-12-22: view-only page (Edit is an upstream placeholder), not needed now
       REACT_APP_ENABLE_FHIR_COMMODITY: "true"
       # Commodity Management keeps its commodities (FHIR Groups) in this List; fhir-web creates
       # List/commodities ("Supply Chain commodities") when the first commodity is added.

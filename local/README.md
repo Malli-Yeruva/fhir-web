@@ -126,6 +126,12 @@ OpenSRP app (emulator) ──▶ Keycloak :8180 (login, client fhir-core-android
     `detailsTabs` or `AddEditLocationUnit/eusm` can time out now and then, on the original code too.
 * Group Management's "Edit" link does nothing: it is an unfinished placeholder in upstream fhir-web
   (`fhir-group-management/.../GroupList/index.tsx`), left as is; the page is view-only.
+* Menu items turned off (docker-compose.yml; set back to "true" and restart fhir-web to show them):
+  * `REACT_APP_ENABLE_FHIR_HEALTHCARE_SERVICES: "false"`: Healthcare Services is empty and the phone
+    app does not use it.
+  * `REACT_APP_ENABLE_FHIR_GROUP: "false"`: Group Management is view-only and not needed now. This only
+    hides the page: households, school classes, the one-person group per health worker and products
+    (Commodity Management, which has its own setting) are still Groups and keep working.
 * `Dockerfile`: the React build stage runs on the build machine's own CPU (`--platform=$BUILDPLATFORM`).
   The output is static files, and the final image stays `linux/amd64` (its base image is Intel-only),
   so on Apple Silicon only the small final stage runs under emulation.
