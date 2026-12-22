@@ -1,0 +1,173 @@
+# fhir-web on this Mac, built from this fork, logging in with a local Keycloak and reading the
+# OpenSRP HAPI server that cdith-additions/docker-compose.yml already runs on port 8085.
+#
+#   cd local && python3 -I make_realm.py && docker compose up -d --build
+#   fhir-web  http://localhost:3100        (user webadmin, password in local/.env)
+#   Keycloak  http://localhost:8180/auth   (admin console: KEYCLOAK_ADMIN in local/.env)
+#
+# Secrets live in local/.env (not committed; .dockerignore and .gitignore skip it).
+# Ports are bound to 127.0.0.1, so nothing is reachable from other machines.
+# Based on onaio/fhir-web-e2e-docker and docs/fhir-web-docker-deployment.md.
+name: fhir-web-local
+
+services:
+  keycloak:
+    # One of the versions fhir-web's docs say they test with (docs/keycloak-configuration.md)
+    image: quay.io/keycloak/keycloak:22.0.5
+    command: ["start-dev", "--http-relative-path=/auth", "--import-realm"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8180:8080"
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      # The browser reaches Keycloak at localhost:8180, fhir-web's server at keycloak:8080.
+      # A fixed public URL keeps the token issuer the same either way.
+      KC_HOSTNAME_URL: http://localhost:8180/auth
+      KC_HOSTNAME_ADMIN_URL: http://localhost:8180/auth
+      KC_HOSTNAME_STRICT: "false"
+      KC_HOSTNAME_STRICT_BACKCHANNEL: "false"
+      # Filled into the ${...} placeholders of the realm file on first import
+      FHIR_WEB_CLIENT_SECRET: ${FHIR_WEB_CLIENT_SECRET}
+      FHIR_WEB_ADMIN_PASSWORD: ${FHIR_WEB_ADMIN_PASSWORD}
+    volumes:
+      - ./keycloak/realm-fhir.json:/opt/keycloak/data/import/realm-fhir.json:ro
+      # Mounted at data/ (owned by the keycloak user in the image), not data/h2 (would be root-owned)
+      - keycloak-data:/opt/keycloak/data
+    # Ready = the fhir realm answers 200 (bash only: the image has no curl). The gateway waits for this.
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /auth/realms/fhir HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && read -r line <&3 && [[ $$line == *' 200 '* ]]"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  redis:
+    image: redis:7.4.1-alpine
+    restart: unless-stopped
+
+  # OpenSRP FHIR Gateway (Google's FHIR Info Gateway + OpenSRP plugins, onaio/fhir-gateway-extension):
+  # checks the login token and the user's roles on every FHIR call, and adds OpenSRP's custom
+  # endpoints /LocationHierarchy and /PractitionerDetail. fhir-web talks to HAPI only through it.
+  gateway:
+    image: onaio/fhir-gateway-plugin:v3.2.0
+    restart: unless-stopped
+    # Wait for a ready Keycloak: the gateway sets up its PractitionerDetail token check once, at start.
+    # Started while Keycloak was down, every login then fails with "Failed to fetch user details"
+    # until the gateway is restarted (docker compose restart gateway).
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    # Not published: the browser reaches it through gateway-proxy on localhost:8090
+    environment:
+      # HAPI from cdith-additions, reached through Docker Desktop's host alias
+      PROXY_TO: http://host.docker.internal:8085/fhir
+      BACKEND_TYPE: HAPI
+      # The gateway downloads Keycloak's public key from TOKEN_ISSUER. Tokens are issued for
+      # localhost:8180 (the browser's address), which this container cannot reach, so the key is
+      # read from keycloak:8080 and RUN_MODE=DEV lets the issuer name differ (signatures are still
+      # checked). This is what the gateway README suggests for a localhost token issuer.
+      TOKEN_ISSUER: http://keycloak:8080/auth/realms/fhir
+      RUN_MODE: DEV
+      # OpenSRP role checks: MANAGE_/GET_/POST_/PUT_/DELETE_<RESOURCE> plus WEB_CLIENT (make_realm.py)
+      ACCESS_CHECKER: permission
+      ALLOWED_QUERIES_FILE: resources/hapi_page_url_allowed_queries.json
+      SYNC_FILTER_IGNORE_RESOURCES_FILE: resources/hapi_sync_filter_ignored_queries.json
+      CORS_ALLOW_ORIGIN: http://localhost:3100
+
+  # In front of the gateway, like the nginx / ingress of a real deployment, to handle the browser's
+  # cross-origin (CORS) checks: the gateway's custom endpoints only allow the headers
+  # "authorization, cache-control", but fhir-web also sends Content-Type, so Chrome blocks them.
+  gateway-proxy:
+    image: nginx:1.27.3-alpine
+    restart: unless-stopped
+    depends_on: [gateway]
+    ports:
+      - "127.0.0.1:8090:8090"
+    volumes:
+      - ./gateway-proxy:/etc/nginx/conf.d:ro   # default.conf (a folder mount, so edits are picked up on reload)
+
+  fhir-web:
+    build:
+      context: ..
+      # The final base image (python-nodejs) is Intel-only; Docker runs it with emulation on Apple Silicon
+      platforms: ["linux/amd64"]
+    platform: linux/amd64
+    image: fhir-web-local:dev
+    restart: unless-stopped
+    depends_on: [keycloak, redis]
+    ports:
+      # Host port 3100: Chrome kept another app's service worker for localhost:3000
+      - "127.0.0.1:3100:3000"
+    # The image's start script runs confd 0.16.0 (Intel), which crashes under Apple's Rosetta
+    # ("bss_size overflow"); docker/start.sh does the same steps with Node instead.
+    volumes:
+      - ./docker:/local:ro
+    command: ["/bin/sh", "/local/start.sh"]
+    environment:
+      NODE_ENV: development   # plain http on localhost
+      EXPRESS_ALLOW_TOKEN_RENEWAL: "true"
+      EXPRESS_REACT_BUILD_PATH: /usr/src/web
+      EXPRESS_SESSION_SECRET: ${FHIR_WEB_SESSION_SECRET}
+      EXPRESS_REDIS_STAND_ALONE_URL: redis://redis:6379
+      EXPRESS_CONTENT_SECURITY_POLICY_CONFIG: "false"
+      # Login: the browser is sent to localhost:8180; tokens are fetched server-side from keycloak:8080
+      EXPRESS_OPENSRP_CLIENT_ID: fhir-web
+      EXPRESS_OPENSRP_CLIENT_SECRET: ${FHIR_WEB_CLIENT_SECRET}
+      EXPRESS_OPENSRP_AUTHORIZATION_URL: http://localhost:8180/auth/realms/fhir/protocol/openid-connect/auth
+      EXPRESS_OPENSRP_ACCESS_TOKEN_URL: http://keycloak:8080/auth/realms/fhir/protocol/openid-connect/token
+      EXPRESS_OPENSRP_USER_URL: http://keycloak:8080/auth/realms/fhir/protocol/openid-connect/userinfo
+      EXPRESS_KEYCLOAK_LOGOUT_URL: http://localhost:8180/auth/realms/fhir/protocol/openid-connect/logout
+      # Where Keycloak sends the browser after a server-side logout (the default is localhost:3000).
+      # EXPRESS_OPENSRP_LOGOUT_URL (an OpenSRP v1 server) is left unset on purpose: the docs' "null"
+      # makes the server fetch the address "null", and that request never finishes.
+      EXPRESS_SERVER_LOGOUT_URL: http://localhost:3100/logout
+      EXPRESS_OPENSRP_CALLBACK_URL: http://localhost:3100/oauth/callback/OpenSRP/
+      EXPRESS_FRONTEND_OPENSRP_CALLBACK_URL: http://localhost:3100/fe/oauth/callback/opensrp
+
+      # React app settings (written into config.js by confd when the container starts)
+      REACT_APP_WEBSITE_NAME: fhir-web (local)
+      # Sentry (error reporting) is off, but the app JSON.parses this setting on load and the
+      # template's default is an empty string, which crashes the page; '{}' = no Sentry.
+      REACT_APP_OPENSRP_SENTRY_CONFIG_JSON: "{}"
+      REACT_APP_DOMAIN_NAME: http://localhost:3100
+      REACT_APP_BACKEND_ACTIVE: "true"
+      REACT_APP_ENABLE_OPENSRP_OAUTH: "true"
+      REACT_APP_OPENSRP_OAUTH_SCOPES: profile,openid
+      REACT_APP_OPENSRP_CLIENT_ID: fhir-web
+      REACT_APP_OPENSRP_AUTHORIZATION_URL: http://localhost:8180/auth/realms/fhir/protocol/openid-connect/auth
+      REACT_APP_OPENSRP_ACCESS_TOKEN_URL: http://localhost:8180/auth/realms/fhir/protocol/openid-connect/token
+      REACT_APP_OPENSRP_USER_URL: http://localhost:8180/auth/realms/fhir/protocol/openid-connect/userinfo
+      REACT_APP_KEYCLOAK_API_BASE_URL: http://localhost:8180/auth/admin/realms/fhir
+      REACT_APP_KEYCLOAK_LOGOUT_URL: http://localhost:8180/auth/realms/fhir/protocol/openid-connect/logout
+      # Empty = skip the "OpenSRP v1 server" logout call. Unset, the image's template falls back to
+      # Ona's staging server, that call fails, and fhir-web stops with "problem logging out".
+      REACT_APP_OPENSRP_LOGOUT_URL: ""
+      REACT_APP_EXPRESS_OAUTH_GET_STATE_URL: http://localhost:3100/oauth/state
+      REACT_APP_EXPRESS_OAUTH_LOGOUT_URL: http://localhost:3100/logout
+      # FHIR calls go through the gateway (which forwards to HAPI on 8085). The custom endpoints
+      # (LocationHierarchy, PractitionerDetail) default to this URL without /fhir.
+      REACT_APP_FHIR_API_BASE_URL: http://localhost:8090/fhir
+      # Top of the location tree on the Location pages (created once: Location/india, "India")
+      REACT_APP_FHIR_ROOT_LOCATION_ID: india
+      # Modules
+      REACT_APP_ENABLE_FHIR_USER_MANAGEMENT: "true"
+      REACT_APP_ENABLE_USERS: "true"
+      REACT_APP_ENABLE_USER_GROUPS: "true"
+      REACT_APP_ENABLE_USER_ROLES: "true"
+      REACT_APP_ENABLE_USER_SYNC: "true"
+      REACT_APP_ENABLE_FHIR_LOCATIONS: "true"
+      REACT_APP_ENABLE_FHIR_TEAMS: "true"
+      REACT_APP_ENABLE_TEAMS_ASSIGNMENT_MODULE: "true"
+      REACT_APP_ENABLE_FHIR_CARE_TEAM: "true"
+      REACT_APP_ENABLE_FHIR_HEALTHCARE_SERVICES: "true"
+      REACT_APP_ENABLE_FHIR_PATIENTS: "true"
+      REACT_APP_ENABLE_QUEST: "true"
+      REACT_APP_ENABLE_FHIR_GROUP: "true"
+      REACT_APP_ENABLE_FHIR_COMMODITY: "true"
+      # Commodity Management keeps its commodities (FHIR Groups) in this List; fhir-web creates
+      # List/commodities ("Supply Chain commodities") when the first commodity is added.
+      REACT_APP_COMMODITIES_LIST_RESOURCE_ID: commodities
+
+volumes:
+  keycloak-data:
