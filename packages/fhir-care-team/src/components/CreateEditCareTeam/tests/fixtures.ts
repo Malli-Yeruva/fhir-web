@@ -140,7 +140,8 @@ export const careTeam4201Edited = {
   subject: { reference: 'Patient/4195', display: 'Peter James Chalmers' },
   encounter: { reference: 'Encounter/4197' },
   period: { end: '2013-01-01' },
-  managingOrganization: [],
+  // untouched managing organization is kept (it used to be dropped on any edit)
+  managingOrganization: [{ reference: 'Organization/4190' }],
   identifier: [{ use: 'official', value: '0b3a3311-6f5a-40dd-95e5-008001acebe1' }],
   participant: [
     {
@@ -152,6 +153,20 @@ export const careTeam4201Edited = {
       member: { reference: '#pr1', display: 'Dorothy Dietition' },
       onBehalfOf: { reference: 'Organization/f001' },
       period: { end: '2013-01-01' },
+    },
+    {
+      role: [
+        {
+          coding: [
+            {
+              system: 'http://snomed.info/sct',
+              code: '394730007',
+              display: 'Healthcare related organization',
+            },
+          ],
+        },
+      ],
+      member: { reference: 'Organization/4190' },
     },
   ],
 };

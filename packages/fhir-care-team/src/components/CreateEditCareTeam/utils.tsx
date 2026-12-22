@@ -79,8 +79,23 @@ export const submitForm = async (
   const { initialCareTeam, id, uuid } = initialValues;
   const { meta, text, participant, ...nonMetaFields } = initialCareTeam ?? {};
 
-  const participatingOrgsPayload = selectedOrganizations.map((orgOption) => {
-    const { label, value } = orgOption;
+  // Managing organizations come from the form value (the selected references). selectedOrganizations
+  // is only filled once the user touches that field, so labels of untouched organizations are taken
+  // from the care team as it was; otherwise saving without touching the field dropped them.
+  const knownOrgs: Record<string, { reference: string; display?: string } | undefined> = {};
+  (initialCareTeam?.managingOrganization ?? []).forEach((ref) => {
+    if (ref.reference) {
+      knownOrgs[ref.reference] = { reference: ref.reference, display: ref.display };
+    }
+  });
+  selectedOrganizations.forEach(({ label, value }) => {
+    knownOrgs[value as string] = { reference: value as string, display: label };
+  });
+  const managingOrgsReferences = values[managingOrganizations].map(
+    (ref) => knownOrgs[ref] ?? { reference: ref }
+  );
+
+  const participatingOrgsPayload = managingOrgsReferences.map((member) => {
     return {
       role: [
         {
@@ -93,10 +108,7 @@ export const submitForm = async (
           ],
         },
       ],
-      member: {
-        reference: value as string,
-        display: label,
-      },
+      member,
     };
   });
 
@@ -112,12 +124,20 @@ export const submitForm = async (
 
   const carriedOverParticipantsById = getCarriedOverParticipants(values, initialValues);
   const carriedOverParticipants = Object.values(carriedOverParticipantsById);
-  const managingOrgsReferences = participatingOrgsPayload.map((payload) => payload.member);
+  // selectedPractitioners holds everyone selected, including people carried over from the care team,
+  // so keep each member once (the carried-over entry wins: it keeps any role or period it had).
+  const seenMembers = new Set<string>();
   const allParticipants = [
     ...carriedOverParticipants,
     ...practitionerParticipants,
     ...participatingOrgsPayload,
-  ];
+  ].filter((p) => {
+    const ref = p.member?.reference;
+    if (!ref) return true;
+    if (seenMembers.has(ref)) return false;
+    seenMembers.add(ref);
+    return true;
+  });
 
   const careTeamId = uuid ? uuid : v4();
   const payload: Omit<IfhirR4.ICareTeam, 'meta'> = {
