@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Helmet } from 'react-helmet';
 import { get } from 'lodash';
 import { Row, Col, Button, Spin, Alert } from 'antd';
@@ -77,6 +77,7 @@ export const LocationUnitList: React.FC<LocationUnitListProps> = (props: Locatio
     isLoading: treeIsLoading,
     error: treeError,
     isFetching: treeIsFetching,
+    dataUpdatedAt: treeUpdatedAt,
   } = useGetLocationHierarchy(
     fhirBaseURL,
     fhirRootLocationId,
@@ -90,6 +91,17 @@ export const LocationUnitList: React.FC<LocationUnitListProps> = (props: Locatio
     },
     fhirCustomEndpointBaseURL
   );
+
+  // The selected node is kept in redux as a node of the tree it was picked from. When the hierarchy
+  // is fetched again (e.g. after adding a location under it), swap it for the same node of the new
+  // tree, so the table lists its current children. Keyed on dataUpdatedAt, not treeData: `select`
+  // builds a new tree object on every render.
+  useEffect(() => {
+    if (!treeData || !selectedNode) return;
+    const freshNode = treeData.first((node) => node.model.nodeId === selectedNode.model.nodeId);
+    dispatch(setSelectedNode(freshNode));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [treeUpdatedAt]);
 
   if (treeIsLoading) {
     return <Spin size="large" className="custom-spinner" />;

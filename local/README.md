@@ -112,6 +112,18 @@ OpenSRP app (emulator) ──▶ Keycloak :8180 (login, client fhir-core-android
 * Gateway cache: `opensrp_cache_timeout_seconds: "0"`. By default the gateway keeps LocationHierarchy
   for 300 s, so a location just added in fhir-web stayed missing from the Hierarchy tree for up to
   5 minutes. Off is fine on one local machine; keep the default on a shared server.
+  (HAPI also reuses a repeated search's result for 60 s; that is switched off in the OpenSRP repo's
+  `cdith-additions/docker-compose.yml`.)
+* Location Hierarchy tree (`packages/fhir-location-management`):
+  * `LocationTree/index.tsx`: closing a place now also closes the places open inside it. Before, an
+    open child re-opened its parent straight away (the tree has `autoExpandParent` on), so the arrow
+    seemed dead. The path to the selected place is opened only when a different place is selected,
+    not again every time the tree reloads (that undid the user's closing after each save).
+  * `LocationUnitList/index.tsx`: after the tree reloads (e.g. after a save), the selected place is
+    looked up again in the new tree, so the table on the right shows a just-added child without
+    selecting the place again.
+  * Tests: all 50 in the package pass when run one at a time (`jest --runInBand`). In a parallel run,
+    `detailsTabs` or `AddEditLocationUnit/eusm` can time out now and then, on the original code too.
 * Group Management's "Edit" link does nothing: it is an unfinished placeholder in upstream fhir-web
   (`fhir-group-management/.../GroupList/index.tsx`), left as is; the page is view-only.
 * `Dockerfile`: the React build stage runs on the build machine's own CPU (`--platform=$BUILDPLATFORM`).

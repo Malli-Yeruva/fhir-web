@@ -35,15 +35,22 @@ export const Tree: React.FC<TreeProp> = (props: TreeProp) => {
   const [searchValue, setSearchValue] = useState<string>('');
   const { t } = useMls();
 
+  const selectedNodeId = selectedNode?.model.nodeId;
+
+  // Open the path to the selected node when a different node gets selected. (This used to run on
+  // every new `data` too, which re-opened that path after the user had closed part of it.)
   useEffect(() => {
-    const updateExpandedKeys = (keys: Key[]) => setExpandedKeys([...expandedKeys, ...keys]);
-    // set expanded and selected keys depending on location tree state and searchValue
     if (selectedNode) {
       let parentPath = selectedNode.getPath();
       parentPath = slice(parentPath, 1, parentPath.length);
       const parentKeys = parentPath.map((node) => node.model.nodeId);
-      updateExpandedKeys(parentKeys);
+      setExpandedKeys((current) => Array.from(new Set([...current, ...parentKeys])));
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedNodeId]);
+
+  useEffect(() => {
+    // expand the parents of nodes matching the search text
     if (searchValue) {
       let matchedNodes: TreeNode[] = [];
       data.forEach((tree) => {
@@ -58,8 +65,7 @@ export const Tree: React.FC<TreeProp> = (props: TreeProp) => {
     } else {
       setSearchExpandedKeys([]);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, searchValue, selectedNode]);
+  }, [data, searchValue]);
 
   /**
    * @param keys - node keys
@@ -71,8 +77,12 @@ export const Tree: React.FC<TreeProp> = (props: TreeProp) => {
     if (info.expanded) {
       setExpandedKeys([...expandedKeys, thisNodeKey]);
     } else {
-      const kys = expandedKeys.filter((key) => key !== thisNodeKey);
-      setExpandedKeys(kys);
+      // Close the node's open descendants too: the tree has autoExpandParent on, so an open
+      // descendant re-opened this node straight away and its arrow seemed to do nothing.
+      const closing = new Set<Key>(
+        info.node.data.all(() => true).map((node: TreeNode) => node.model.nodeId)
+      );
+      setExpandedKeys(expandedKeys.filter((key) => !closing.has(key)));
     }
   }
 
