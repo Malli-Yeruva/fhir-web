@@ -78,6 +78,10 @@ OpenSRP app (emulator) ──▶ Keycloak :8180 (login, client fhir-core-android
   public client `fhir-core-android` (password login, token lifespan 1 hour so a phone whose clock is
   a little behind does not send expired tokens), group `health-worker` (read app setup, manage
   patient data; it needs `MANAGE_ORGANIZATION` because school registration creates Organizations).
+* Login session: realm "SSO Session Idle" and "SSO Session Max" are both 10 hours. With Keycloak's
+  default idle of 30 minutes the refresh token died before the phone's 1-hour access token, so the
+  app could never renew and every login ended after about an hour ("Token is not active", back to
+  the login screen). Idle must stay longer than the access token. fhir-web sessions get 10 hours too.
 * `make_test_tree.py`: test locations, teams (Organizations), care teams and the links between them
   (Team A ↔ Village A ↔ hw1, Team B ↔ Village B ↔ hw2).
 * `keycloak/realm-fhir.json` is imported only when Keycloak starts with an empty database;

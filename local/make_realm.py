@@ -114,6 +114,13 @@ def android_client():
 
 ANDROID_CLIENT_ATTRIBUTES = {"access.token.lifespan": "3600"}
 
+# Login session length. A refresh token lives as long as "SSO Session Idle" (Keycloak default 30 min),
+# and the app only renews once its 1-hour access token has expired, so with the default every phone
+# login ended after about an hour ("Token is not active" -> back to the login screen). Idle must be
+# longer than the access token: 10 hours = a working day, the same as the realm's 10-hour maximum.
+# Also applies to fhir-web (an idle admin stays logged in up to 10 hours); fine for a local setup.
+REALM_SESSION_SETTINGS = {"ssoSessionIdleTimeout": 36000, "ssoSessionMaxLifespan": 36000}
+
 
 def realm_roles():
     roles = []
@@ -137,6 +144,7 @@ def realm():
         "realm": REALM,
         "enabled": True,
         "displayName": "OpenSRP FHIR (local)",
+        **REALM_SESSION_SETTINGS,
         "roles": {"realm": realm_roles()},
         "groups": [{"name": GROUP, "path": f"/{GROUP}", "realmRoles": group_roles()},
                    {"name": HW_GROUP, "path": f"/{HW_GROUP}", "realmRoles": hw_group_roles()}],
@@ -212,6 +220,11 @@ def apply():
     token = call("POST", f"{KEYCLOAK}/realms/master/protocol/openid-connect/token", form={
         "client_id": "admin-cli", "grant_type": "password",
         "username": env["KEYCLOAK_ADMIN"], "password": env["KEYCLOAK_ADMIN_PASSWORD"]})["access_token"]
+
+    settings = call("GET", "", token)
+    if any(settings.get(k) != v for k, v in REALM_SESSION_SETTINGS.items()):
+        call("PUT", "", token, REALM_SESSION_SETTINGS)
+        print(f"Keycloak realm {REALM}: {REALM_SESSION_SETTINGS}")
 
     existing = {r["name"] for r in call("GET", "/roles?max=10000&briefRepresentation=true", token)}
     wanted = realm_roles()
